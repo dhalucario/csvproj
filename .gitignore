@@ -1,0 +1,37 @@
+node_modules
+
+# Output
+.output
+.vercel
+.netlify
+.wrangler
+.cloudflare
+/.svelte-kit
+/build
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Env
+.env
+.env.*
+!.env.example
+!.env.test
+
+# Vite
+vite.config.js.timestamp-*
+vite.config.ts.timestamp-*
+
+# Runtime data: rules.json and imported projects (CSVPROJ_DATA_DIR defaults to ./data)
+/data
+/data-*
+*.log
+
+# Impeccable scratch (screenshots, decision sketches, demo data, helper scripts)
+/.impeccable/review
+/.impeccable/mocks
+/.impeccable/tools
+/.impeccable/build
+/.impeccable/demo*
+/.impeccable/dev.*
