@@ -64,6 +64,35 @@ export const defaultRules: Rule[] = [
 		}
 	},
 	{
+		id: 'default-strip-data-attributes',
+		name: 'Strip data-* attributes',
+		description:
+			'Removes data-teams, data-contrast and other data-* attributes that editors and paste leave behind. <img> is skipped because lazy-loaded images keep their real URL in data-src.',
+		selector: '//*[not(self::img)]',
+		action: { type: 'stripAttributes', mode: 'list', names: ['data-*'] }
+	},
+	{
+		id: 'default-strip-empty-attributes',
+		name: 'Strip empty attributes',
+		description:
+			'Removes class, style, id and title when their value is blank (class=""). alt is left alone: an empty alt is meaningful.',
+		selector: '//*[@class or @style or @id or @title]',
+		action: {
+			type: 'stripAttributes',
+			mode: 'list',
+			names: ['class', 'style', 'id', 'title'],
+			valueMatches: '^\\s*$'
+		}
+	},
+	{
+		id: 'default-strip-list-type',
+		name: 'Strip type from bullet lists',
+		description:
+			'Removes type="disc" and friends from <ul>. Numbered lists keep theirs, because type="a" changes the numbering.',
+		selector: '//ul[@type]',
+		action: { type: 'stripAttributes', mode: 'list', names: ['type'] }
+	},
+	{
 		id: 'default-rename-b',
 		name: 'Rename <b> to <strong>',
 		selector: '//b',

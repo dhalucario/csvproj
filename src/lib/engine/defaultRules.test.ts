@@ -46,4 +46,22 @@ describe('default rules', () => {
 			'<h2>Title</h2><p>Some <em>text</em> with a <a href="/x">link</a>.</p><ul><li>one</li></ul>';
 		expect(clean(html)).toBe(html);
 	});
+
+	it('strips data-* attributes, but not from images', () => {
+		expect(clean('<p>a <span data-teams="true">b</span></p>')).toBe('<p>a b</p>');
+		expect(clean('<img data-src="/real.jpg" data-x="1" src="/p.gif">')).toBe(
+			'<img data-src="/real.jpg" data-x="1" src="/p.gif">'
+		);
+	});
+
+	it('strips blank class/style/id/title but keeps real values and empty alt', () => {
+		expect(clean('<p class="" id=" " title="">a</p>')).toBe('<p>a</p>');
+		expect(clean('<p id="intro" title="Hi">a</p>')).toBe('<p id="intro" title="Hi">a</p>');
+		expect(clean('<img src="/a.png" alt="">')).toBe('<img src="/a.png" alt="">');
+	});
+
+	it('strips type from <ul> only', () => {
+		expect(clean('<ul type="disc"><li>a</li></ul>')).toBe('<ul><li>a</li></ul>');
+		expect(clean('<ol type="a"><li>a</li></ol>')).toBe('<ol type="a"><li>a</li></ol>');
+	});
 });
