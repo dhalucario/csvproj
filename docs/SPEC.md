@@ -59,6 +59,7 @@ Each rule picks its selector language. **XPath 1.0** (default) or **CSS** (`quer
 ```
 data/                       # override with CSVPROJ_DATA_DIR; git-ignored
   rules.json                # ordered array of rules (global); seeded with defaultRules on first use
+  defaults-seen.json        # ids of default rules this library has already been offered
   projects/<id>/
     project.json            # { id, name, createdAt, updatedAt, csv:{delimiter,headers,rowCount}, htmlColumns, disabledRuleIds }
     source.csv              # original, stored verbatim, never modified
@@ -67,6 +68,7 @@ data/                       # override with CSVPROJ_DATA_DIR; git-ignored
 - **Rules are enabled unless listed in the project's `disabledRuleIds`** (changed from `enabledRuleIds`): a newly created rule is on in every project, and deleting a rule needs no project cleanup.
 - Project ids are `<slug>-<6 hex>`; ids are validated against `^[a-z0-9][a-z0-9-]*$` so they can never escape the data dir.
 - Writes are atomic (temp file + rename); rule/project updates are serialized in-process.
+- **Default-rule migration** (`hooks.server.ts` `init`, on server start): default rules shipped after the library was created are added once, next to their neighbours in the default order. `defaults-seen.json` stops a default the team deleted from coming back. A library with no such file counts the defaults it holds as seen. Reset to defaults records everything as seen.
 - Cleaned output is generated on export, not stored.
 
 ## HTTP API (`src/routes/api`, JSON; errors are `{ "error": "..." }` with 400/404/409)

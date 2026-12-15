@@ -65,9 +65,17 @@ function stringList(v: unknown, what: string): string[] {
 	return v as string[];
 }
 
-/** File-backed store. Layout: `<dir>/rules.json`, `<dir>/projects/<id>/{project.json,source.csv}`. */
-export function createStore(dir: string) {
+/**
+ * File-backed store. Layout: `<dir>/rules.json`, `<dir>/defaults-seen.json`,
+ * `<dir>/projects/<id>/{project.json,source.csv}`.
+ *
+ * `defaults-seen.json` lists the default rule ids this library has already been offered. It is
+ * what lets `migrateDefaults` add a newly shipped default once, without bringing back one the
+ * team deleted on purpose.
+ */
+export function createStore(dir: string, defaults: Rule[] = defaultRules) {
 	const rulesFile = path.join(dir, 'rules.json');
+	const seenFile = path.join(dir, 'defaults-seen.json');
 	const projectsDir = path.join(dir, 'projects');
 	const projectDir = (id: string) => {
 		if (!ID.test(id)) throw notFound('Project'); // also blocks path traversal
@@ -88,8 +96,14 @@ export function createStore(dir: string) {
 		const rules = await readJson<Rule[]>(rulesFile);
 		if (rules) return rules;
 		await mkdir(dir, { recursive: true });
-		await writeAtomic(rulesFile, JSON.stringify(defaultRules, null, '\t'));
-		return structuredClone(defaultRules);
+		await writeAtomic(rulesFile, JSON.stringify(defaults, null, '\t'));
+		await markSeen(defaults.map((d) => d.id));
+		return structuredClone(defaults);
+	}
+	async function markSeen(ids: string[]) {
+		const prev = (await readJson<string[]>(seenFile)) ?? [];
+		const all = [...new Set([...prev, ...ids])];
+		if (all.length !== prev.length) await writeAtomic(seenFile, JSON.stringify(all, null, '\t'));
 	}
 	const saveRules = (rules: Rule[]) => writeAtomic(rulesFile, JSON.stringify(rules, null, '\t'));
 
@@ -157,10 +171,50 @@ export function createStore(dir: string) {
 		/** Replace the whole library with the default rules. */
 		resetToDefaults: () =>
 			exclusive(async () => {
-				const next = structuredClone(defaultRules);
+				const next = structuredClone(defaults);
 				await mkdir(dir, { recursive: true });
 				await saveRules(next);
+				await markSeen(next.map((r) => r.id));
 				return next;
+			}),
+
+		/**
+		 * Adds default rules this library has never been offered (see `defaults-seen.json`), placed
+		 * next to their neighbours in the default order. A default the team deleted stays deleted.
+		 * A library with no record yet counts the defaults it already holds as seen. Returns the
+		 * names of the rules added.
+		 */
+		migrateDefaults: () =>
+			exclusive(async () => {
+				if (!(await readJson<Rule[]>(rulesFile))) {
+					await loadRules(); // fresh install: seeds everything
+					return [];
+				}
+				const lib = await loadRules();
+				const stored = await readJson<string[]>(seenFile);
+				const have = new Set(lib.map((r) => r.id));
+				const seen = new Set(stored ?? [...have]);
+				const added: string[] = [];
+				defaults.forEach((d, i) => {
+					if (seen.has(d.id) || have.has(d.id)) return;
+					const ids = lib.map((r) => r.id);
+					const before = defaults
+						.slice(0, i)
+						.reverse()
+						.find((x) => have.has(x.id));
+					const after = defaults.slice(i + 1).find((x) => have.has(x.id));
+					const at = before
+						? ids.indexOf(before.id) + 1
+						: after
+							? ids.indexOf(after.id)
+							: lib.length;
+					lib.splice(at, 0, structuredClone(d));
+					have.add(d.id);
+					added.push(d.name);
+				});
+				if (added.length) await saveRules(lib);
+				await markSeen(defaults.map((d) => d.id));
+				return added;
 			})
 	};
 

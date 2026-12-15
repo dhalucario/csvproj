@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { defaultRules } from '#lib/engine/defaultRules';
+import type { Rule } from '#lib/engine/types';
 import { createStore, StoreError, type Store } from './store';
 
 let dir: string;
@@ -191,5 +192,65 @@ describe('projects', () => {
 		const p = await store.projects.create(input);
 		await writeFile(path.join(dir, 'projects', p.id, 'project.json'), '{not json');
 		expect(await store.projects.list()).toEqual([]);
+	});
+});
+
+describe('migrateDefaults', () => {
+	const mk = (id: string): Rule => ({
+		id,
+		name: id,
+		selector: '//b',
+		action: { type: 'remove' }
+	});
+	const v1 = ['a', 'b', 'c'].map(mk);
+	const v2 = ['a', 'b', 'new1', 'c', 'new2'].map(mk);
+	const ids = async (s: Store) => (await s.rules.list()).map((r) => r.id);
+
+	it('does nothing on a fresh install, which is seeded in full', async () => {
+		const s = createStore(dir, v2);
+		expect(await s.rules.migrateDefaults()).toEqual([]);
+		expect(await ids(s)).toEqual(['a', 'b', 'new1', 'c', 'new2']);
+	});
+
+	it('adds new defaults next to their neighbours and keeps custom rules where they are', async () => {
+		const old = createStore(dir, v1);
+		await old.rules.list();
+		await old.rules.create(rule({ id: 'mine' }));
+		const s = createStore(dir, v2);
+		expect(await s.rules.migrateDefaults()).toEqual(['new1', 'new2']);
+		expect(await ids(s)).toEqual(['a', 'b', 'new1', 'c', 'new2', 'mine']);
+	});
+
+	it('adds them only once, so a rule deleted afterwards stays deleted', async () => {
+		const old = createStore(dir, v1);
+		await old.rules.list();
+		const s = createStore(dir, v2);
+		await s.rules.migrateDefaults();
+		await s.rules.remove('new1');
+		expect(await s.rules.migrateDefaults()).toEqual([]);
+		expect(await ids(s)).toEqual(['a', 'b', 'c', 'new2']);
+	});
+
+	it('does not bring back a default that was deleted before the new one shipped', async () => {
+		const old = createStore(dir, v1);
+		await old.rules.list();
+		await old.rules.remove('b');
+		const s = createStore(dir, v2);
+		expect(await s.rules.migrateDefaults()).toEqual(['new1', 'new2']);
+		expect(await ids(s)).toEqual(['a', 'new1', 'c', 'new2']);
+	});
+
+	it('treats a library with no record as having seen the defaults it holds', async () => {
+		await writeFile(path.join(dir, 'rules.json'), JSON.stringify(v1));
+		const s = createStore(dir, v2);
+		expect(await s.rules.migrateDefaults()).toEqual(['new1', 'new2']);
+		expect(await s.rules.migrateDefaults()).toEqual([]);
+	});
+
+	it('reset to defaults records everything as seen', async () => {
+		const s = createStore(dir, v2);
+		await s.rules.resetToDefaults();
+		await s.rules.remove('new2');
+		expect(await s.rules.migrateDefaults()).toEqual([]);
 	});
 });
