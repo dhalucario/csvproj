@@ -1,5 +1,11 @@
 import type { Rule } from '#lib/engine/types';
 import { getCleaner } from './cleaner';
+import { analyze, type Flag } from './flags';
+
+export interface RowFlag extends Flag {
+	/** HTML column the flag is about. */
+	column: string;
+}
 
 export interface RuleStat {
 	/** Elements the rule's selector + conditions matched, over all rows. */
@@ -34,6 +40,8 @@ export class ProjectRun {
 	cleaned: string[][] = [];
 	/** Total changes in each row (all HTML columns). */
 	rowChanges = new Uint32Array(0);
+	/** Why a row needs a look; undefined when nothing is wrong. */
+	rowFlags: (RowFlag[] | undefined)[] = [];
 	/** touched[row * rules + rule] = changes that rule made in that row. */
 	private touched = new Uint32Array(0);
 	private token = 0;
@@ -72,6 +80,10 @@ export class ProjectRun {
 		this.rules = rules;
 		this.cleaned = Array.from({ length: n }, () => new Array<string>(K).fill(''));
 		this.rowChanges = new Uint32Array(n);
+		this.rowFlags = new Array<RowFlag[] | undefined>(n);
+		// Plain lookup used during the run only, nothing renders from it.
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity
+		const enabled = new Set(rules.map((r) => r.id));
 		this.touched = new Uint32Array(n * R);
 		this.progress = 0;
 		this.done = 0;
@@ -103,6 +115,9 @@ export class ProjectRun {
 				for (let k = 0; k < K; k++) {
 					const res = cleaner.run(this.cell(i, k), rules);
 					this.cleaned[i][k] = res.html;
+					for (const f of analyze(this.cell(i, k), res.html, enabled)) {
+						(this.rowFlags[i] ??= []).push({ ...f, column: this.htmlColumns[k] });
+					}
 					res.steps.forEach((s, j) => {
 						matched[j] += s.matched;
 						changed[j] += s.changed;

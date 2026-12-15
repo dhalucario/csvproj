@@ -68,7 +68,7 @@
 	});
 
 	// ---------- filtering ----------
-	let view = $state<'all' | 'changed' | 'unchanged'>('all');
+	let view = $state<'all' | 'changed' | 'unchanged' | 'flagged'>('all');
 	let ruleFilter = $state<string | null>(null);
 
 	const indices = $derived.by(() => {
@@ -79,6 +79,7 @@
 			if (ruleFilter && !(processed && run.touchedBy(i, ruleFilter))) continue;
 			if (view === 'changed' && !(processed && run.rowChanges[i] > 0)) continue;
 			if (view === 'unchanged' && !(processed && run.rowChanges[i] === 0)) continue;
+			if (view === 'flagged' && !(processed && run.rowFlags[i])) continue;
 			out.push(i);
 		}
 		return out;
@@ -101,6 +102,23 @@
 		for (let i = 0; i < run.done; i++) if (run.rowChanges[i] > 0) n++;
 		return n;
 	});
+
+	const flaggedRows = $derived.by(() => {
+		void run.version;
+		let n = 0;
+		for (let i = 0; i < run.done; i++) if (run.rowFlags[i]) n++;
+		return n;
+	});
+
+	/** First reason for a flagged row, with the column when there is more than one. */
+	function why(i: number): string {
+		const fl = run.rowFlags[i];
+		if (!fl) return '';
+		const first = fl[0];
+		const where = project.htmlColumns.length > 1 ? ` in ${first.column}` : '';
+		const more = fl.length > 1 ? ` (+${fl.length - 1})` : '';
+		return `${first.detail}${where}${more}`;
+	}
 
 	function skipToRows(e: Event) {
 		e.preventDefault();
@@ -259,8 +277,16 @@
 		<section class="rows" aria-label="Rows">
 			<div class="rows-bar">
 				<div class="segmented" role="radiogroup" aria-label="Show rows">
-					{#each [['all', 'All'], ['changed', 'Changed'], ['unchanged', 'Unchanged']] as [v, l] (v)}
-						<label><input type="radio" name="view" value={v} bind:group={view} />{l}</label>
+					{#each [['all', 'All'], ['changed', 'Changed'], ['unchanged', 'Unchanged'], ['flagged', 'Needs a look']] as [v, l] (v)}
+						<label>
+							<input
+								type="radio"
+								name="view"
+								value={v}
+								bind:group={view}
+							/>{l}{#if v === 'flagged' && flaggedRows > 0}
+								<span class="num tab-count">{fmt.format(flaggedRows)}</span>{/if}
+						</label>
 					{/each}
 				</div>
 				{#if ruleFilter}
@@ -303,6 +329,9 @@
 									{:else}
 										<span class="faint">none</span>
 									{/if}
+									{#if run.rowFlags[i]}
+										<span class="why">{why(i)}</span>
+									{/if}
 								</span>
 							{:else}
 								<span class="snip muted">Waiting for rules to run…</span><span></span><span></span>
@@ -339,6 +368,17 @@
 						<span class="muted mono">{project.htmlColumns[0]}</span>
 					{/if}
 				</div>
+
+				{#if run.rowFlags[selRow]}
+					<ul class="flags" aria-label="Why this row needs a look">
+						{#each run.rowFlags[selRow] ?? [] as f, n (n)}
+							<li>
+								{f.detail}{#if project.htmlColumns.length > 1}
+									in <span class="mono">{f.column}</span>{/if}
+							</li>
+						{/each}
+					</ul>
+				{/if}
 
 				<div class="panes">
 					<div class="pane">
@@ -539,6 +579,27 @@
 		height: 36px;
 		margin-left: -8px;
 		cursor: pointer;
+	}
+	.tab-count {
+		margin-left: var(--space-1);
+		color: var(--amber);
+	}
+	.why {
+		display: block;
+		margin-top: 2px;
+		color: var(--amber);
+		font-size: var(--text-xs);
+		line-height: 1.25;
+		white-space: normal;
+	}
+	.flags {
+		margin: 0 0 var(--space-3);
+		padding: var(--space-2) var(--space-3);
+		background: var(--amber-wash);
+		color: var(--amber);
+		border-radius: var(--radius);
+		list-style: none;
+		font-size: var(--text-sm);
 	}
 	.head-actions {
 		display: flex;
